@@ -1,0 +1,260 @@
+-- leaked by Lave Join Lave Sources https://discord.gg/NNeUMWt2n
+
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+
+local lp = Players.LocalPlayer
+
+-- Settings
+local SPEED_BOOST = 28  -- Default speed after steal (can be changed via GUI)
+local speedAfterStealEnabled = true
+local speedConn = nil
+local isHolding = false
+local holdTask = nil
+
+-- ========== UI ==========
+-- Clean old GUI
+local oldGui = CoreGui:FindFirstChild("SpeedAfterStealGui")
+if oldGui then oldGui:Destroy() end
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "SpeedAfterStealGui"
+sg.ResetOnSpawn = false
+sg.Parent = CoreGui
+
+-- Draggable pill
+local PILL_W = 260
+local PILL_H = 36
+
+local pill = Instance.new("Frame", sg)
+pill.Size = UDim2.new(0, PILL_W, 0, PILL_H)
+pill.Position = UDim2.new(0.5, -PILL_W/2, 0, 10)
+pill.BackgroundColor3 = Color3.fromRGB(14, 12, 8)
+pill.BorderSizePixel = 0
+pill.Active = true
+Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 20)
+
+-- Animated stroke
+local stroke = Instance.new("UIStroke", pill)
+stroke.Thickness = 1.5
+task.spawn(function()
+    local t = 0
+    while stroke.Parent do
+        t = t + 0.035
+        stroke.Color = Color3.fromHSV(0.13, 0.92, 0.42 + math.abs(math.sin(t)) * 0.48)
+        task.wait(0.03)
+    end
+end)
+
+-- Left dot
+local leftDot = Instance.new("Frame", pill)
+leftDot.Size = UDim2.new(0, 8, 0, 8)
+leftDot.Position = UDim2.new(0, 14, 0.5, -4)
+leftDot.BackgroundColor3 = Color3.fromRGB(255, 210, 50)
+leftDot.BorderSizePixel = 0
+Instance.new("UICorner", leftDot).CornerRadius = UDim.new(1, 0)
+
+-- Title
+local title = Instance.new("TextLabel", pill)
+title.Size = UDim2.new(1, -100, 1, 0)
+title.Position = UDim2.new(0, 30, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "SPEED AFTER STEAL"
+title.TextSize = 11
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Center
+title.TextColor3 = Color3.fromRGB(255, 210, 50)
+
+-- Speed value display/editor
+local speedFrame = Instance.new("Frame", pill)
+speedFrame.Size = UDim2.new(0, 50, 0, 22)
+speedFrame.Position = UDim2.new(1, -60, 0.5, -11)
+speedFrame.BackgroundColor3 = Color3.fromRGB(34, 30, 20)
+speedFrame.BorderSizePixel = 0
+Instance.new("UICorner", speedFrame).CornerRadius = UDim.new(0, 6)
+
+local speedBox = Instance.new("TextBox", speedFrame)
+speedBox.Size = UDim2.new(1, -6, 1, 0)
+speedBox.Position = UDim2.new(0, 3, 0, 0)
+speedBox.BackgroundTransparency = 1
+speedBox.Text = tostring(SPEED_BOOST)
+speedBox.TextColor3 = Color3.fromRGB(255, 210, 50)
+speedBox.TextSize = 10
+speedBox.Font = Enum.Font.GothamBold
+speedBox.TextXAlignment = Enum.TextXAlignment.Center
+speedBox.ClearTextOnFocus = false
+
+speedBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local val = tonumber(speedBox.Text)
+    if val and val > 0 then
+        SPEED_BOOST = val
+    end
+end)
+
+-- Toggle button
+local toggleBtn = Instance.new("TextButton", pill)
+toggleBtn.Size = UDim2.new(0, 22, 0, 22)
+toggleBtn.Position = UDim2.new(1, -88, 0.5, -11)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(80, 65, 10)
+toggleBtn.Text = ""
+toggleBtn.AutoButtonColor = false
+toggleBtn.BorderSizePixel = 0
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
+
+local toggleDot = Instance.new("Frame", toggleBtn)
+toggleDot.Size = UDim2.new(0, 14, 0, 14)
+toggleDot.Position = UDim2.new(0, 4, 0.5, -7)
+toggleDot.BackgroundColor3 = Color3.fromRGB(255, 210, 50)
+toggleDot.BorderSizePixel = 0
+Instance.new("UICorner", toggleDot).CornerRadius = UDim.new(1, 0)
+
+-- Make pill draggable
+local dragging, dragStart, startPos = false, nil, nil
+pill.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = inp.Position
+        startPos = pill.Position
+    end
+end)
+UserInputService.InputChanged:Connect(function(inp)
+    if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+        local delta = inp.Position - dragStart
+        pill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+UserInputService.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- Toggle function
+local function setEnabled(enabled)
+    speedAfterStealEnabled = enabled
+    if enabled then
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(80, 65, 10)
+        toggleDot.BackgroundColor3 = Color3.fromRGB(255, 210, 50)
+        title.TextColor3 = Color3.fromRGB(255, 210, 50)
+    else
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 40, 20)
+        toggleDot.BackgroundColor3 = Color3.fromRGB(80, 60, 20)
+        title.TextColor3 = Color3.fromRGB(150, 150, 150)
+        -- Kill speed boost if active
+        if speedConn then
+            speedConn:Disconnect()
+            speedConn = nil
+        end
+    end
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+    setEnabled(not speedAfterStealEnabled)
+end)
+
+setEnabled(true)
+
+-- ========== CORE LOGIC ==========
+-- Function to get character's HumanoidRootPart
+local function getHRP()
+    local char = lp.Character
+    return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso"))
+end
+
+-- Function to equip Flying Carpet (if available)
+local function equipCarpet()
+    local char = lp.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local bp = lp:FindFirstChild("Backpack")
+    if hum and bp then
+        local carpet = bp:FindFirstChild("Flying Carpet")
+        if carpet then
+            hum:EquipTool(carpet)
+            task.wait(0.1)
+        end
+    end
+end
+
+-- Speed boost function
+local function applySpeedBoost()
+    if not speedAfterStealEnabled then return end
+    
+    local char = lp.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    
+    if humanoid and root then
+        -- Kill existing connection if any
+        if speedConn then
+            speedConn:Disconnect()
+        end
+        
+        -- Apply speed boost while moving
+        speedConn = RunService.Heartbeat:Connect(function()
+            if not speedAfterStealEnabled then
+                if speedConn then speedConn:Disconnect() end
+                speedConn = nil
+                return
+            end
+            
+            local char2 = lp.Character
+            local root2 = char2 and char2:FindFirstChild("HumanoidRootPart")
+            local hum2 = char2 and char2:FindFirstChildOfClass("Humanoid")
+            
+            if not root2 or not hum2 or not root2.Parent then
+                if speedConn then speedConn:Disconnect() end
+                speedConn = nil
+                return
+            end
+            
+            local moveDir = hum2.MoveDirection
+            if moveDir.Magnitude > 0 then
+                root2.AssemblyLinearVelocity = Vector3.new(
+                    moveDir.X * SPEED_BOOST,
+                    root2.AssemblyLinearVelocity.Y,
+                    moveDir.Z * SPEED_BOOST
+                )
+            end
+        end)
+    end
+end
+
+-- ========== STEAL DETECTION ==========
+-- Track prompt holding
+ProximityPromptService.PromptButtonHoldBegan:Connect(function(_, plr)
+    if plr ~= lp then return end
+    if not speedAfterStealEnabled then return end
+    
+    isHolding = true
+    if holdTask then task.cancel(holdTask) end
+    
+    holdTask = task.spawn(function()
+        task.wait(0.8)  -- Wait for hold duration
+        if isHolding and speedAfterStealEnabled then
+            equipCarpet()  -- Pre-equip carpet for teleport
+        end
+    end)
+end)
+
+ProximityPromptService.PromptButtonHoldEnded:Connect(function(_, plr)
+    if plr ~= lp then return end
+    isHolding = false
+    if holdTask then task.cancel(holdTask) end
+end)
+
+-- When prompt is triggered (steal completes)
+ProximityPromptService.PromptTriggered:Connect(function(_, plr)
+    if plr ~= lp then return end
+    if not speedAfterStealEnabled then return end
+    
+    -- Apply speed boost after steal
+    applySpeedBoost()
+    isHolding = false
+end)
+
+print("Speed After Steal loaded - Get a speed boost after stealing!")
